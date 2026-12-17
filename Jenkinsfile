@@ -2,21 +2,26 @@ pipeline {
     agent any
 
     environment {
-        // Evite la question interactive d'Angular CLI sur les statistiques
         NG_CLI_ANALYTICS = 'false'
+        DOCKERHUB_USER   = 'jasserr'
+        BACKEND_IMAGE    = "${DOCKERHUB_USER}/gestion-projet-backend"
+        FRONTEND_IMAGE   = "${DOCKERHUB_USER}/gestion-projet-frontend"
     }
 
     stages {
-        stage('Checkout') {
+        stage('GIT') {
             steps {
-                checkout scm
+                git branch: 'main',
+                    changelog: false,
+                    credentialsId: 'jenkins-github-https-cred',
+                    url: 'https://github.com/JasGLe/gestion-projet-devops.git'
             }
         }
 
-        stage('Backend - Build & Tests') {
+        stage('BACKEND - Build & Tests') {
             steps {
                 dir('backend') {
-                    // compile, lance les tests (H2) et genere le rapport JaCoCo
+                    // compile + tests (H2) + rapport JaCoCo (target/site/jacoco/jacoco.xml)
                     sh 'mvn -B clean package'
                 }
             }
@@ -27,7 +32,33 @@ pipeline {
             }
         }
 
-        stage('Frontend - Install') {
+        stage('SONARQUBE') {
+            steps {
+                dir('backend') {
+                    withSonarQubeEnv('sonarqube') {
+                        sh 'mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.projectKey=gestion-projet -Dsonar.projectName=GestionDeProjet -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml'
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate Check') {
+            steps {
+                timeout(time: 3, unit: 'MINUTES') {
+                    script {
+                        def qg = waitForQualityGate()
+                        if (qg.status != 'OK') {
+                            echo "Le Quality Gate a échoué : ${qg.status}"
+                            currentBuild.result = 'UNSTABLE'
+                        } else {
+                            echo "Félicitations ! Quality Gate validé : ${qg.status}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('FRONTEND - Install') {
             steps {
                 dir('frontend') {
                     sh 'npm ci --no-audit --no-fund'
@@ -35,7 +66,7 @@ pipeline {
             }
         }
 
-        stage('Frontend - Tests') {
+        stage('FRONTEND - Tests') {
             steps {
                 dir('frontend') {
                     sh 'npx ng test --watch=false'
@@ -43,16 +74,40 @@ pipeline {
             }
         }
 
-        stage('Frontend - Build') {
+        stage('FRONTEND - Build') {
             steps {
                 dir('frontend') {
                     sh 'npx ng build'
                 }
             }
         }
+
+        stage('DOCKER - Build images') {
+            steps {
+                sh 'docker build -t $BACKEND_IMAGE:$BUILD_NUMBER -t $BACKEND_IMAGE:latest backend'
+                sh 'docker build -t $FRONTEND_IMAGE:$BUILD_NUMBER -t $FRONTEND_IMAGE:latest frontend'
+            }
+        }
+
+        stage('DOCKERHUB - Push') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-cred',
+                                                  usernameVariable: 'DH_USER',
+                                                  passwordVariable: 'DH_TOKEN')]) {
+                    sh 'echo $DH_TOKEN | docker login -u $DH_USER --password-stdin'
+                    sh 'docker push $BACKEND_IMAGE:$BUILD_NUMBER'
+                    sh 'docker push $BACKEND_IMAGE:latest'
+                    sh 'docker push $FRONTEND_IMAGE:$BUILD_NUMBER'
+                    sh 'docker push $FRONTEND_IMAGE:latest'
+                }
+            }
+        }
     }
 
     post {
+        always {
+            sh 'docker logout || true'
+        }
         success {
             archiveArtifacts artifacts: 'backend/target/*.jar, frontend/dist/**', fingerprint: true
         }

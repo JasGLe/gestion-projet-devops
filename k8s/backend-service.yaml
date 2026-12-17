@@ -1,0 +1,12 @@
+# Le nom "backend" est celui utilise par nginx du frontend (proxy /api/ -> backend:8089)
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: devops
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8089
+      targetPort: 8089

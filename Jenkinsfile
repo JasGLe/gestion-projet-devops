@@ -102,6 +102,15 @@ pipeline {
                 }
             }
         }
+
+        stage('DEPLOY - docker compose') {
+            steps {
+                // Livraison continue : on recupere les dernieres images et on (re)demarre l'application
+                sh 'docker compose -p gestion-projet pull'
+                sh 'docker compose -p gestion-projet up -d'
+                sh 'docker compose -p gestion-projet ps'
+            }
+        }
     }
 
     post {

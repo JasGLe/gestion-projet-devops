@@ -1,0 +1,44 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: gp-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: gestion_db
+    command: ["--performance-schema=OFF"]   # economise de la RAM sur la VM
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:                      # ce nom est utilise par nginx (proxy /api/ -> backend:8089)
+    image: jasserr/gestion-projet-backend:latest
+    container_name: gp-backend
+    environment:
+      DB_HOST: mysql
+      DB_NAME: gestion_db
+      DB_USER: root
+      DB_PASSWORD: root
+      JAVA_TOOL_OPTIONS: "-Xmx256m"
+    ports:
+      - "8089:8089"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    image: jasserr/gestion-projet-frontend:latest
+    container_name: gp-frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  mysql-data:

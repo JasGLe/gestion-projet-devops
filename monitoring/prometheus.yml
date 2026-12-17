@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # Prometheus lui-meme
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Jenkins (plugin "Prometheus metrics")
+  - job_name: 'jenkins'
+    metrics_path: '/prometheus/'
+    static_configs:
+      - targets: ['192.168.33.10:8080']
+
+  # Backend Spring Boot (Actuator + Micrometer)
+  - job_name: 'gestion-projet-backend'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['192.168.33.10:8089']

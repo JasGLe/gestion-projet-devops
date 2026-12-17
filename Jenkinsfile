@@ -111,6 +111,14 @@ pipeline {
                 sh 'docker compose -p gestion-projet ps'
             }
         }
+
+        stage('MONITORING - Prometheus & Grafana') {
+            steps {
+                // demarre (ou met a jour) Prometheus + Grafana ; sans effet s'ils tournent deja
+                sh 'docker compose -f monitoring/docker-compose.yml -p monitoring up -d'
+                sh 'docker restart prometheus'   // recharge prometheus.yml s'il a change
+            }
+        }
     }
 
     post {

@@ -1,6 +1,13 @@
 pipeline {
     agent any
 
+    parameters {
+        choice(name: 'DEPLOY_TARGET', choices: ['kubernetes', 'compose'],
+               description: 'kubernetes = deploiement sur Minikube ; compose = docker compose + Prometheus/Grafana')
+        booleanParam(name: 'SONAR', defaultValue: true,
+                     description: 'Lancer analyse SonarQube + Quality Gate (decocher si Sonar est arrete pour economiser la RAM)')
+    }
+
     environment {
         NG_CLI_ANALYTICS = 'false'
         DOCKERHUB_USER   = 'jasserr'
@@ -33,6 +40,7 @@ pipeline {
         }
 
         stage('SONARQUBE') {
+            when { expression { params.SONAR } }
             steps {
                 dir('backend') {
                     withSonarQubeEnv('sonarqube') {
@@ -43,6 +51,7 @@ pipeline {
         }
 
         stage('Quality Gate Check') {
+            when { expression { params.SONAR } }
             steps {
                 timeout(time: 3, unit: 'MINUTES') {
                     script {
@@ -104,6 +113,7 @@ pipeline {
         }
 
         stage('DEPLOY - docker compose') {
+            when { expression { params.DEPLOY_TARGET == 'compose' } }
             steps {
                 // Livraison continue : on recupere les dernieres images et on (re)demarre l'application
                 sh 'docker compose -p gestion-projet pull'
@@ -113,10 +123,24 @@ pipeline {
         }
 
         stage('MONITORING - Prometheus & Grafana') {
+            when { expression { params.DEPLOY_TARGET == 'compose' } }
             steps {
                 // demarre (ou met a jour) Prometheus + Grafana ; sans effet s'ils tournent deja
                 sh 'docker compose -f monitoring/docker-compose.yml -p monitoring up -d'
                 sh 'docker restart prometheus'   // recharge prometheus.yml s'il a change
+            }
+        }
+
+        stage('DEPLOY - Kubernetes') {
+            when { expression { params.DEPLOY_TARGET == 'kubernetes' } }
+            steps {
+                sh 'kubectl apply -f k8s/namespace.yaml'
+                sh 'kubectl apply -f k8s/'
+                // force le telechargement des nouvelles images :latest (imagePullPolicy: Always)
+                sh 'kubectl -n devops rollout restart deployment/backend deployment/frontend'
+                sh 'kubectl -n devops rollout status deployment/backend --timeout=300s'
+                sh 'kubectl -n devops rollout status deployment/frontend --timeout=120s'
+                sh 'kubectl -n devops get pods,svc'
             }
         }
     }
